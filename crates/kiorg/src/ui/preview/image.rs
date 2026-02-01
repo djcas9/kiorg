@@ -3,7 +3,13 @@
 use crate::config::colors::AppColors;
 use crate::models::preview_content::{ImageMeta, metadata};
 use egui::{Rect, RichText};
+
+#[cfg(not(target_arch = "wasm32"))]
 use image::{GenericImageView, ImageDecoder, ImageFormat};
+
+#[cfg(not(target_arch = "wasm32"))]
+use kamadak_exif as exif;
+
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -123,185 +129,199 @@ pub fn read_image_with_metadata(
     ctx: &egui::Context,
     available_width: Option<f32>,
 ) -> Result<crate::models::preview_content::ImageMeta, String> {
-    // Get the filename for the title
-    let title = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
-
-    // Create a HashMap to store metadata
-    let mut metadata = HashMap::new();
-
-    // Open the image file
-    let mut decoder = image::ImageReader::open(path)
-        .map_err(|e| format!("failed to open image: {e}"))?
-        .into_decoder()
-        .map_err(|e| format!("failed to create decoder for image: {e}"))?;
-    let exif_bytes = decoder
-        .exif_metadata()
-        .map_err(|e| format!("failed to extract exif metadata: {e}"))?;
-    let orientation = decoder
-        .orientation()
-        .map_err(|e| format!("failed to get image orientation: {e}"))?;
-    let mut img = match image::DynamicImage::from_decoder(decoder) {
-        Ok(img) => img,
-        Err(e) => return Err(format!("Failed to decode image: {e}")),
-    };
-
-    if let Some(w) = available_width {
-        let (width, height) = img.dimensions();
-        // Only resize if the image is larger than the available width
-        // Cast w to u32 for comparison and resizing
-        let w_u32 = w as u32;
-        if width > w_u32 {
-            let ratio = height as f64 / width as f64;
-            let new_height = (w as f64 * ratio) as u32;
-            img = img.resize(w_u32, new_height, image::imageops::FilterType::Triangle);
-        }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let title = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        // Browser cannot use image::ImageReader::open(path) or std::fs::metadata
+        Err("Image metadata extraction not supported in browser build".to_string())
     }
 
-    img.apply_orientation(orientation);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // Get the filename for the title
+        let title = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
 
-    // Create a separate HashMap for EXIF data
-    let mut exif_data = None;
+        // Create a HashMap to store metadata
+        let mut metadata = HashMap::new();
 
-    if let Some(v) = exif_bytes {
-        let (fields, _) =
-            exif::parse_exif(v.as_ref()).map_err(|e| format!("failed to parse EXIF data: {e}"))?;
+        // Open the image file
+        let mut decoder = image::ImageReader::open(path)
+            .map_err(|e| format!("failed to open image: {e}"))?
+            .into_decoder()
+            .map_err(|e| format!("failed to create decoder for image: {e}"))?;
+        let exif_bytes = decoder
+            .exif_metadata()
+            .map_err(|e| format!("failed to extract exif metadata: {e}"))?;
+        let orientation = decoder
+            .orientation()
+            .map_err(|e| format!("failed to get image orientation: {e}"))?;
+        let mut img = match image::DynamicImage::from_decoder(decoder) {
+            Ok(img) => img,
+            Err(e) => return Err(format!("Failed to decode image: {e}")),
+        };
 
-        // Only create the HashMap if we have EXIF data
-        if !fields.is_empty() {
-            let mut exif_map = HashMap::new();
-            for field in fields {
-                exif_map.insert(
-                    format!("{}", field.tag),
-                    format!("{}", field.display_value()),
+        if let Some(w) = available_width {
+            let (width, height) = img.dimensions();
+            // Only resize if the image is larger than the available width
+            // Cast w to u32 for comparison and resizing
+            let w_u32 = w as u32;
+            if width > w_u32 {
+                let ratio = height as f64 / width as f64;
+                let new_height = (w as f64 * ratio) as u32;
+                img = img.resize(w_u32, new_height, image::imageops::FilterType::Triangle);
+            }
+        }
+
+        img.apply_orientation(orientation);
+
+        // Create a separate HashMap for EXIF data
+        let mut exif_data = None;
+
+        if let Some(v) = exif_bytes {
+            let (fields, _) = exif::parse_exif(v.as_ref())
+                .map_err(|e| format!("failed to parse EXIF data: {e}"))?;
+
+            // Only create the HashMap if we have EXIF data
+            if !fields.is_empty() {
+                let mut exif_map = HashMap::new();
+                for field in fields {
+                    exif_map.insert(
+                        format!("{}", field.tag),
+                        format!("{}", field.display_value()),
+                    );
+                }
+                exif_data = Some(exif_map);
+            }
+        }
+
+        // Extract basic image information
+        let dimensions = img.dimensions();
+        metadata.insert(
+            metadata::IMG_DIMENSIONS.to_string(),
+            format!("{}x{} pixels", dimensions.0, dimensions.1),
+        );
+
+        // Get color type
+        metadata.insert(
+            metadata::IMG_COLOR_TYPE.to_string(),
+            format!("{:?}", img.color()),
+        );
+
+        // Add color depth information
+        match img.color() {
+            image::ColorType::Rgb8 | image::ColorType::Rgba8 => {
+                metadata.insert(
+                    metadata::IMG_BIT_DEPTH.to_string(),
+                    "8 bits per channel".to_string(),
                 );
             }
-            exif_data = Some(exif_map);
-        }
-    }
-
-    // Extract basic image information
-    let dimensions = img.dimensions();
-    metadata.insert(
-        metadata::IMG_DIMENSIONS.to_string(),
-        format!("{}x{} pixels", dimensions.0, dimensions.1),
-    );
-
-    // Get color type
-    metadata.insert(
-        metadata::IMG_COLOR_TYPE.to_string(),
-        format!("{:?}", img.color()),
-    );
-
-    // Add color depth information
-    match img.color() {
-        image::ColorType::Rgb8 | image::ColorType::Rgba8 => {
-            metadata.insert(
-                metadata::IMG_BIT_DEPTH.to_string(),
-                "8 bits per channel".to_string(),
-            );
-        }
-        image::ColorType::Rgb16 | image::ColorType::Rgba16 => {
-            metadata.insert(
-                metadata::IMG_BIT_DEPTH.to_string(),
-                "16 bits per channel".to_string(),
-            );
-        }
-        image::ColorType::L8 | image::ColorType::La8 => {
-            metadata.insert(
-                metadata::IMG_BIT_DEPTH.to_string(),
-                "8 bits (grayscale)".to_string(),
-            );
-        }
-        image::ColorType::L16 | image::ColorType::La16 => {
-            metadata.insert(
-                metadata::IMG_BIT_DEPTH.to_string(),
-                "16 bits (grayscale)".to_string(),
-            );
-        }
-        _ => {
-            // Other color types
-        }
-    }
-
-    // Add file size
-    if let Ok(metadata_os) = std::fs::metadata(path) {
-        let size = metadata_os.len();
-        metadata.insert(
-            metadata::IMG_FILE_SIZE.to_string(),
-            humansize::format_size(size, humansize::BINARY),
-        );
-    }
-
-    // Try to get format-specific information
-    if let Ok(format) = image::ImageFormat::from_path(path) {
-        // Format the image format in a more readable way
-        let format_name = match format {
-            ImageFormat::Jpeg => "JPEG".to_string(),
-            ImageFormat::Png => "PNG".to_string(),
-            ImageFormat::Gif => "GIF".to_string(),
-            ImageFormat::WebP => "WebP".to_string(),
-            ImageFormat::Tiff => "TIFF".to_string(),
-            ImageFormat::Bmp => "BMP".to_string(),
-            ImageFormat::Ico => "ICO".to_string(),
-            ImageFormat::Tga => "TGA".to_string(),
-            ImageFormat::Dds => "DDS".to_string(),
-            ImageFormat::Farbfeld => "Farbfeld".to_string(),
-            ImageFormat::Avif => "AVIF".to_string(),
-            ImageFormat::Qoi => "QOI".to_string(),
+            image::ColorType::Rgb16 | image::ColorType::Rgba16 => {
+                metadata.insert(
+                    metadata::IMG_BIT_DEPTH.to_string(),
+                    "16 bits per channel".to_string(),
+                );
+            }
+            image::ColorType::L8 | image::ColorType::La8 => {
+                metadata.insert(
+                    metadata::IMG_BIT_DEPTH.to_string(),
+                    "8 bits (grayscale)".to_string(),
+                );
+            }
+            image::ColorType::L16 | image::ColorType::La16 => {
+                metadata.insert(
+                    metadata::IMG_BIT_DEPTH.to_string(),
+                    "16 bits (grayscale)".to_string(),
+                );
+            }
             _ => {
-                // Handle additional formats from image_extras
-                let format_str = format!("{format:?}");
-                match format_str.as_str() {
-                    "Ora" => "OpenRaster".to_string(),
-                    "Otb" => "OTA Bitmap".to_string(),
-                    "Pcx" => "PCX".to_string(),
-                    "Sgi" => "SGI".to_string(),
-                    "Wbmp" => "Wireless Bitmap".to_string(),
-                    "Xbm" => "X BitMap".to_string(),
-                    "Xpm" => "X PixMap".to_string(),
-                    _ => format_str,
-                }
+                // Other color types
             }
-        };
-        metadata.insert(metadata::IMG_FORMAT.to_string(), format_name);
-
-        // Add format-specific metadata
-        if format == ImageFormat::Gif {
-            // For GIF files, use URI source to enable animation
-            let uri = image_path_to_uri(path);
-            // need to manually clear cache to reload the gif if there is a
-            // change in content.
-            //
-            // ctx.forget_image(&uri) won't work because internal egui animation
-            // code creates one uri per gif animation frame.
-            for loader in ctx.loaders().image.lock().iter() {
-                loader.forget_all();
-            }
-            return Ok(crate::models::preview_content::ImageMeta::from_uri(
-                title, metadata, uri, exif_data,
-            ));
         }
+
+        // Add file size
+        if let Ok(metadata_os) = std::fs::metadata(path) {
+            let size = metadata_os.len();
+            metadata.insert(
+                metadata::IMG_FILE_SIZE.to_string(),
+                humansize::format_size(size, humansize::BINARY),
+            );
+        }
+
+        // Try to get format-specific information
+        if let Ok(format) = image::ImageFormat::from_path(path) {
+            // Format the image format in a more readable way
+            let format_name = match format {
+                ImageFormat::Jpeg => "JPEG".to_string(),
+                ImageFormat::Png => "PNG".to_string(),
+                ImageFormat::Gif => "GIF".to_string(),
+                ImageFormat::WebP => "WebP".to_string(),
+                ImageFormat::Tiff => "TIFF".to_string(),
+                ImageFormat::Bmp => "BMP".to_string(),
+                ImageFormat::Ico => "ICO".to_string(),
+                ImageFormat::Tga => "TGA".to_string(),
+                ImageFormat::Dds => "DDS".to_string(),
+                ImageFormat::Farbfeld => "Farbfeld".to_string(),
+                ImageFormat::Avif => "AVIF".to_string(),
+                ImageFormat::Qoi => "QOI".to_string(),
+                _ => {
+                    // Handle additional formats from image_extras
+                    let format_str = format!("{format:?}");
+                    match format_str.as_str() {
+                        "Ora" => "OpenRaster".to_string(),
+                        "Otb" => "OTA Bitmap".to_string(),
+                        "Pcx" => "PCX".to_string(),
+                        "Sgi" => "SGI".to_string(),
+                        "Wbmp" => "Wireless Bitmap".to_string(),
+                        "Xbm" => "X BitMap".to_string(),
+                        "Xpm" => "X PixMap".to_string(),
+                        _ => format_str,
+                    }
+                }
+            };
+            metadata.insert(metadata::IMG_FORMAT.to_string(), format_name);
+
+            // Add format-specific metadata
+            if format == ImageFormat::Gif {
+                // For GIF files, use URI source to enable animation
+                let uri = image_path_to_uri(path);
+                // need to manually clear cache to reload the gif if there is a
+                // change in content.
+                //
+                // ctx.forget_image(&uri) won't work because internal egui animation
+                // code creates one uri per gif animation frame.
+                for loader in ctx.loaders().image.lock().iter() {
+                    loader.forget_all();
+                }
+                return Ok(crate::models::preview_content::ImageMeta::from_uri(
+                    title, metadata, uri, exif_data,
+                ));
+            }
+        }
+
+        // Convert the image to RGBA8 format for egui
+        let rgba8_img = img.to_rgba8();
+        let dimensions = rgba8_img.dimensions();
+
+        // Create egui::ColorImage from the image data
+        let size = [dimensions.0 as _, dimensions.1 as _];
+        let pixels = rgba8_img.as_flat_samples();
+        let color_image = egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_slice());
+
+        // Create a unique texture ID based on the path
+        let texture_id = format!("image_{}", path.display());
+        let texture = ctx.load_texture(texture_id, color_image, egui::TextureOptions::default());
+        Ok(crate::models::preview_content::ImageMeta::new(
+            title, metadata, texture, exif_data,
+        ))
     }
-
-    // Convert the image to RGBA8 format for egui
-    let rgba8_img = img.to_rgba8();
-    let dimensions = rgba8_img.dimensions();
-
-    // Create egui::ColorImage from the image data
-    let size = [dimensions.0 as _, dimensions.1 as _];
-    let pixels = rgba8_img.as_flat_samples();
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_slice());
-
-    // Create a unique texture ID based on the path
-    let texture_id = format!("image_{}", path.display());
-    let texture = ctx.load_texture(texture_id, color_image, egui::TextureOptions::default());
-    Ok(crate::models::preview_content::ImageMeta::new(
-        title, metadata, texture, exif_data,
-    ))
 }
 
 /// Render an interactive image with pan and zoom support

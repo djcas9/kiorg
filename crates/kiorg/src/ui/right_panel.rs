@@ -82,6 +82,7 @@ pub fn draw(app: &mut Kiorg, _ctx: &egui::Context, ui: &mut Ui, width: f32, heig
                         );
                     }
                     Some(PreviewContent::Video(video_meta)) => {
+                        #[cfg(not(target_arch = "wasm32"))]
                         preview::video::render(
                             ui,
                             video_meta,
@@ -89,6 +90,8 @@ pub fn draw(app: &mut Kiorg, _ctx: &egui::Context, ui: &mut Ui, width: f32, heig
                             available_width,
                             available_height,
                         );
+                        #[cfg(target_arch = "wasm32")]
+                        ui.label("Video preview not supported in browser");
                     }
                     Some(PreviewContent::Pdf(pdf_meta)) => {
                         preview::pdf::render(

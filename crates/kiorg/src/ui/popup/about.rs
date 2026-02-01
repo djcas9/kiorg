@@ -26,6 +26,8 @@ pub fn show_about_popup(ctx: &Context, app: &mut Kiorg) {
 
             // Repository URL as a clickable link
             let repo_url = env!("CARGO_PKG_REPOSITORY");
+
+            #[cfg(not(target_arch = "wasm32"))]
             if ui
                 .link(RichText::new(repo_url).color(app.colors.link_text))
                 .clicked()
@@ -34,6 +36,10 @@ pub fn show_about_popup(ctx: &Context, app: &mut Kiorg) {
                 // Call notify_error wrapper
                 app.notify_error(format!("Failed to open URL: {e}"));
             }
+
+            #[cfg(target_arch = "wasm32")]
+            web_sys::window().unwrap().open_with_url(repo_url).ok();
+
             ui.add_space(10.0);
 
             // Add a hint about closing the popup

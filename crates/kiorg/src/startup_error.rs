@@ -26,6 +26,7 @@ impl StartupErrorApp {
     }
 
     /// Show a startup error dialog using eframe
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn show_error_dialog(
         error_message: String,
         title: String,

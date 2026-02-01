@@ -1,8 +1,13 @@
+#[cfg(not(target_arch = "wasm32"))]
 use pdfium_bind::PdfDocument;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
+
+#[cfg(target_arch = "wasm32")]
+pub struct PdfDocument;
 
 pub mod metadata {
     // Video Metadata
@@ -186,7 +191,19 @@ impl EbookMeta {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub use ffmpeg_sidecar::event::{AudioStream, VideoStream};
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Default)]
+pub struct VideoStream {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Default)]
+pub struct AudioStream;
 
 /// Stream type specific metadata
 #[derive(Clone, Debug, Default)]

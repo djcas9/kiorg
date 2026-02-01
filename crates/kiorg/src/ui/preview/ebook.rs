@@ -108,6 +108,7 @@ fn format_metadata_key(key: &str) -> String {
 }
 
 /// Extract metadata and cover image from an ebook file and return as `PreviewContent`
+#[cfg(not(target_arch = "wasm32"))]
 pub fn extract_ebook_metadata(
     path: &Path,
 ) -> Result<crate::models::preview_content::EbookMeta, String> {
@@ -209,6 +210,7 @@ fn create_cover_image_source(
 }
 
 /// Try to extract cover image from an ebook document using rbook
+#[cfg(not(target_arch = "wasm32"))]
 fn try_extract_rbook_cover(epub: &rbook::Epub) -> Option<egui::widgets::ImageSource<'static>> {
     use rbook::prelude::*;
 
@@ -227,4 +229,12 @@ fn try_extract_rbook_cover(epub: &rbook::Epub) -> Option<egui::widgets::ImageSou
             create_cover_image_source(cover_data, &href, &identifier)
         })
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn extract_ebook_metadata(
+    _path: &Path,
+) -> Result<crate::models::preview_content::EbookMeta, String> {
+    // Return a dummy/empty meta for now since Wasm can't read the file system directly
+    Err("Ebook metadata extraction not yet supported in browser".to_string())
 }

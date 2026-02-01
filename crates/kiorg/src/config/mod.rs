@@ -268,3 +268,10 @@ fn validate_user_shortcuts(
 
     Ok(())
 }
+
+#[cfg(target_arch = "wasm32")]
+mod dirs {
+    pub fn config_dir() -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from("/config"))
+    }
+}

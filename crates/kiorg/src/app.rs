@@ -1,5 +1,24 @@
+#[cfg(target_arch = "wasm32")]
+mod notify {
+    pub enum RecursiveMode {
+        NonRecursive,
+    }
+    pub struct RecommendedWatcher;
+    impl RecommendedWatcher {
+        // Mock the watch method
+        pub fn watch(
+            &mut self,
+            _path: &std::path::Path,
+            _mode: RecursiveMode,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 use notify::RecursiveMode;
-use notify::Watcher;
+
 use serde::{Deserialize, Serialize};
 use serde_json;
 use std::collections::HashMap;
@@ -88,6 +107,7 @@ const STATE_FILE_NAME: &str = "state.json";
 // Layout constants
 const PANEL_SPACING: f32 = 5.0; // Space between panels
 
+#[cfg(not(target_arch = "wasm32"))]
 fn create_fs_watcher(
     watch_dir: &Path,
 ) -> Result<(notify::RecommendedWatcher, Arc<AtomicBool>), std::io::Error> {
@@ -104,6 +124,8 @@ fn create_fs_watcher(
     }
 
     let notify_fs_change_clone = notify_fs_change.clone();
+
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         loop {
             for res in &rx {
@@ -195,13 +217,21 @@ impl Kiorg {
         cc: &eframe::CreationContext<'_>,
         initial_dir: Option<PathBuf>,
         config_dir_override: Option<PathBuf>,
+        font_bytes: Option<Vec<u8>>,
     ) -> Result<Self, KiorgError> {
         let config = config::load_config_with_override(config_dir_override.as_ref())?;
 
-        // Create merged shortcuts: start with defaults and apply user overrides
+        let mut fonts = egui::FontDefinitions::default();
+
+        fonts.font_data.insert(
+            "kiorg_font".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(font_bytes.unwrap())),
+        );
+
+        cc.egui_ctx.set_fonts(fonts.clone());
+
         let mut merged_shortcuts = config::shortcuts::default_shortcuts();
         if let Some(user_shortcuts) = &config.shortcuts {
-            // Apply user shortcuts over defaults - replace existing shortcuts for these actions
             for (action, shortcuts_list) in user_shortcuts {
                 if let Err(shortcut_error) =
                     merged_shortcuts.set_shortcuts(*action, shortcuts_list.clone())
@@ -274,10 +304,17 @@ impl Kiorg {
             }
         };
 
+        #[cfg(not(target_arch = "wasm32"))]
         let (fs_watcher, notify_fs_change) = match create_fs_watcher(initial_path.as_path()) {
             Ok(watcher) => watcher,
-            Err(e) => return Err(KiorgError::WatcherError(e.to_string())),
+            Err(e) => return Err(KiorgError::WatcherError(e.into())),
         };
+
+        #[cfg(target_arch = "wasm32")]
+        let (fs_watcher, notify_fs_change) = (
+            crate::app::notify::RecommendedWatcher, // Use your stub struct
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
 
         let bookmarks = bookmark::load_bookmarks(config_dir_override.as_ref());
 
@@ -295,7 +332,12 @@ impl Kiorg {
         let history_saver = visit_history::HistorySaver::new();
 
         // Initialize plugin system
+        #[cfg(not(target_arch = "wasm32"))]
         let mut plugin_manager = crate::plugins::PluginManager::new(config_dir_override.as_ref());
+
+        #[cfg(target_arch = "wasm32")]
+        let mut plugin_manager = crate::plugins::PluginManager::stub(); // You may need to add a stub() method to your PluginManager
+
         match plugin_manager.load_plugins() {
             Ok(()) => {
                 let loaded_plugins = plugin_manager.list_loaded();
@@ -813,6 +855,7 @@ impl Kiorg {
         let notification_sender = self.notification_system.get_sender();
 
         // Spawn a thread to open the file asynchronously
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(move || {
             match open_fn() {
                 Ok(_) => {}
@@ -933,6 +976,7 @@ impl Kiorg {
                 .error(format!("Failed to save application state: {e}"));
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
         pdfium_bind::cleanup_cache();
     }
 
@@ -1211,4 +1255,30 @@ impl eframe::App for Kiorg {
         // Draw toast notifications
         self.toasts.show(ctx);
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod dirs {
+    pub fn home_dir() -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from("/"))
+    }
+    pub fn config_dir() -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from("/config"))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_fs_watcher(
+    _path: &std::path::Path,
+) -> Result<
+    (
+        crate::app::notify::RecommendedWatcher,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+    String,
+> {
+    Ok((
+        crate::app::notify::RecommendedWatcher,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ))
 }

@@ -15,6 +15,8 @@ pub struct VisitHistoryEntry {
     pub path: PathBuf,
     pub accessed_ts: u64,
     pub count: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    _handle: std::thread::JoinHandle<()>,
 }
 
 /// Message types for the async history saver thread
@@ -27,6 +29,7 @@ pub enum HistorySaveMessage {
 /// Async history saver handle
 pub struct HistorySaver {
     sender: mpsc::Sender<HistorySaveMessage>,
+    #[cfg(not(target_arch = "wasm32"))]
     _handle: std::thread::JoinHandle<()>,
 }
 
@@ -35,6 +38,7 @@ impl HistorySaver {
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::channel::<HistorySaveMessage>();
 
+        #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::spawn(move || {
             while let Ok(message) = receiver.recv() {
                 match message {
@@ -53,6 +57,7 @@ impl HistorySaver {
 
         Self {
             sender,
+            #[cfg(not(target_arch = "wasm32"))]
             _handle: handle,
         }
     }

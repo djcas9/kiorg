@@ -90,6 +90,7 @@ pub fn check_for_updates(app: &mut Kiorg) {
 
     let notification_sender = app.notification_system.get_sender();
 
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         match check_for_latest_version() {
             Ok(Some(release)) => {
@@ -130,7 +131,8 @@ pub fn perform_update_async(ctx: &Context, app: &mut Kiorg, to_release: Release)
 
     let notification_sender = app.notification_system.get_sender();
     let ctx_clone = ctx.clone(); // Clone the context so it can be moved into the thread
-
+    //
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         match perform_self_update(&ctx_clone, to_release, progress_tx.clone()) {
             Ok(_to_release) => {

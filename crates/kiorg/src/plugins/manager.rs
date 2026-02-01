@@ -273,7 +273,27 @@ pub struct PluginManager {
 }
 
 impl PluginManager {
+    #[cfg(target_arch = "wasm32")]
+    pub fn new(_config_dir_override: Option<&std::path::PathBuf>) -> Self {
+        Self {
+            loaded: std::collections::HashMap::new(),
+            failed: Vec::new(), // Matches the 'Vec<FailedPlugin>' expected type
+            plugin_dir: std::path::PathBuf::from("/plugins"),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn load_plugins(&mut self) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn list_loaded(&self) -> &std::collections::HashMap<String, std::sync::Arc<LoadedPlugin>> {
+        &self.loaded
+    }
+
     /// Create a new plugin manager with config directory override
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(config_dir_override: Option<&PathBuf>) -> Self {
         let config_dir = crate::config::get_kiorg_config_dir(config_dir_override);
         let plugin_dir = config_dir.join("plugins");
@@ -285,7 +305,13 @@ impl PluginManager {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn stub() -> Self {
+        Self::new(None)
+    }
+
     /// Load all plugins found in configured directories
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_plugins(&mut self) -> Result<(), PluginError> {
         if !self.plugin_dir.exists() {
             debug!("Plugin directory does not exist: {:?}", self.plugin_dir);
@@ -481,6 +507,7 @@ impl PluginManager {
     }
 
     /// List loaded plugins
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn list_loaded(&self) -> &HashMap<String, Arc<LoadedPlugin>> {
         &self.loaded
     }

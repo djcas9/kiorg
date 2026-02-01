@@ -1,4 +1,5 @@
 #[cfg(not(any(test, feature = "testing")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub use open::{that as open_that, with as open_with};
 
 #[cfg(any(test, feature = "testing"))]
@@ -51,6 +52,7 @@ pub mod mock_open {
         that_calls.clear();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_with(
         path: impl AsRef<std::ffi::OsStr>,
         app: impl Into<String>,
@@ -64,6 +66,7 @@ pub mod mock_open {
         Ok(())
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn open_that(path: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
         let mut calls = get_open_that_calls_storage().lock().unwrap();
         calls.push(OpenCall {
@@ -80,3 +83,12 @@ pub use mock_open::{
     acquire_open_test_lock, clear_open_calls, get_open_that_calls, get_open_with_calls, open_that,
     open_with,
 };
+
+#[cfg(target_arch = "wasm32")]
+pub fn open_that(_path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    Ok(())
+}
+#[cfg(target_arch = "wasm32")]
+pub fn open_with(_path: impl AsRef<std::path::Path>, _app: &str) -> std::io::Result<()> {
+    Ok(())
+}

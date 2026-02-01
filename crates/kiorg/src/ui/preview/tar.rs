@@ -73,71 +73,73 @@ pub fn render(ui: &mut egui::Ui, entries: &[TarEntry], colors: &AppColors) {
 
 /// Read entries from a tar file and return them as a vector of `TarEntry`
 pub fn read_tar_entries(path: &std::path::Path) -> Result<Vec<TarEntry>, String> {
-    let file = File::open(path).map_err(|e| format!("Failed to open tar file: {e}"))?;
+    // 1. Gating the entire function logic for Wasm since File::open will fail anyway
+    #[cfg(target_arch = "wasm32")]
+    {
+        return Err("File system access not yet implemented for Wasm".to_string());
+    }
 
-    // Try to determine if it's compressed by the file extension
-    let mut archive: Box<dyn std::io::Read> = Box::new(BufReader::new(file));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let file = File::open(path).map_err(|e| format!("Failed to open tar file: {e}"))?;
+        let mut archive: Box<dyn std::io::Read> = Box::new(BufReader::new(file));
 
-    // Handle compressed tar files
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        match ext.to_lowercase().as_str() {
-            "gz" | "tgz" => {
-                // Re-open file for gzip decompression
-                let file =
-                    File::open(path).map_err(|e| format!("Failed to reopen tar.gz file: {e}"))?;
-                let gz = flate2::read::GzDecoder::new(BufReader::new(file));
-                archive = Box::new(gz);
-            }
-            "bz2" | "tbz" | "tbz2" => {
-                // Re-open file for bzip2 decompression
-                let file =
-                    File::open(path).map_err(|e| format!("Failed to reopen tar.bz2 file: {e}"))?;
-                let bz2 = bzip2::read::BzDecoder::new(BufReader::new(file));
-                archive = Box::new(bz2);
-            }
-            _ => {
-                // Uncompressed tar or unknown compression
-                let file =
-                    File::open(path).map_err(|e| format!("Failed to reopen tar file: {e}"))?;
-                archive = Box::new(BufReader::new(file));
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            match ext.to_lowercase().as_str() {
+                "gz" | "tgz" => {
+                    let file = File::open(path)
+                        .map_err(|e| format!("Failed to reopen tar.gz file: {e}"))?;
+                    archive = Box::new(flate2::read::GzDecoder::new(BufReader::new(file)));
+                }
+                // Only include bzip2 on non-wasm targets
+                "bz2" | "tbz" | "tbz2" => {
+                    let file = File::open(path)
+                        .map_err(|e| format!("Failed to reopen tar.bz2 file: {e}"))?;
+                    archive = Box::new(bzip2::read::BzDecoder::new(BufReader::new(file)));
+                }
+                _ => {
+                    let file =
+                        File::open(path).map_err(|e| format!("Failed to reopen tar file: {e}"))?;
+                    archive = Box::new(BufReader::new(file));
+                }
             }
         }
+
+        let mut tar = Archive::new(archive);
+        let mut entries = Vec::new();
+
+        let tar_entries = tar
+            .entries()
+            .map_err(|e| format!("Failed to read tar entries: {e}"))?;
+
+        for entry_result in tar_entries {
+            let entry = entry_result.map_err(|e| format!("Failed to read tar entry: {e}"))?;
+            let header = entry.header();
+
+            // Get the path
+            let path = entry
+                .path()
+                .map_err(|e| format!("Failed to get entry path: {e}"))?;
+            let name = path.to_string_lossy().to_string();
+
+            // Check if it's a directory
+            let is_dir = header.entry_type() == tar::EntryType::Directory;
+
+            // Get size
+            let size = header.size().unwrap_or(0);
+
+            // Get permissions
+            let mode = header.mode().unwrap_or(0);
+            let permissions = format!("{:o}", mode & 0o777);
+
+            entries.push(TarEntry {
+                name,
+                size,
+                is_dir,
+                permissions,
+            });
+        }
+
+        Ok(entries)
     }
-
-    let mut tar = Archive::new(archive);
-    let mut entries = Vec::new();
-
-    let tar_entries = tar
-        .entries()
-        .map_err(|e| format!("Failed to read tar entries: {e}"))?;
-
-    for entry_result in tar_entries {
-        let entry = entry_result.map_err(|e| format!("Failed to read tar entry: {e}"))?;
-        let header = entry.header();
-
-        // Get the path
-        let path = entry
-            .path()
-            .map_err(|e| format!("Failed to get entry path: {e}"))?;
-        let name = path.to_string_lossy().to_string();
-
-        // Check if it's a directory
-        let is_dir = header.entry_type() == tar::EntryType::Directory;
-
-        // Get size
-        let size = header.size().unwrap_or(0);
-
-        // Get permissions
-        let mode = header.mode().unwrap_or(0);
-        let permissions = format!("{:o}", mode & 0o777);
-
-        entries.push(TarEntry {
-            name,
-            size,
-            is_dir,
-            permissions,
-        });
-    }
-
-    Ok(entries)
 }

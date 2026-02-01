@@ -6,10 +6,12 @@ pub mod directory;
 pub mod ebook;
 pub mod image;
 pub mod loading;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pdf;
 pub mod plugin;
 pub mod tar;
 pub mod text;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod video;
 pub mod zip;
 
@@ -352,5 +354,59 @@ mod tests {
 
         // Edge case: empty second-to-last part
         assert_eq!(path_to_ext_info(Path::new("file..gz")), "gz");
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub mod pdf {
+    use super::*;
+    pub fn render(
+        _ui: &mut egui::Ui,
+        _meta: &crate::models::preview_content::PdfMeta,
+        _colors: &crate::config::colors::AppColors,
+        _w: f32,
+        _h: f32,
+    ) {
+    }
+    pub fn extract_pdf_metadata(
+        _path: &std::path::Path,
+        _ctx: &egui::Context,
+    ) -> Result<crate::models::preview_content::PdfMeta, String> {
+        Err("PDF not supported in Wasm".into())
+    }
+    pub fn render_pdf_page_high_dpi(
+        _doc: &crate::models::preview_content::PdfDocument,
+        _page: isize,
+        _file_id: Option<&String>, // Added 3rd arg
+        _ctx: &egui::Context,      // 4th arg
+    ) -> Result<(egui::ImageSource<'static>, egui::TextureHandle), String> {
+        // Added Result wrapper
+        let handle = _ctx.load_texture("dummy", egui::ColorImage::example(), Default::default());
+        Ok((
+            egui::ImageSource::Texture(egui::load::SizedTexture::new(
+                handle.id(),
+                egui::vec2(0.0, 0.0),
+            )),
+            handle,
+        ))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub mod video {
+    pub fn render(
+        _ui: &mut egui::Ui,
+        _meta: &crate::models::preview_content::VideoMeta,
+        _colors: &crate::config::colors::AppColors,
+        _w: f32,
+        _h: f32,
+    ) {
+    }
+    pub fn read_video_with_metadata(
+        _path: &std::path::Path,
+        _ctx: &egui::Context,
+        _width: Option<f32>, // Add this 3rd argument to match the call
+    ) -> Result<crate::models::preview_content::VideoMeta, String> {
+        Err("Unsupported".into())
     }
 }

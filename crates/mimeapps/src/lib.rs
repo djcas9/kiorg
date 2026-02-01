@@ -47,3 +47,8 @@ mod windows_impl;
 /// On Windows, it is currently a placeholder and returns an empty list.
 #[cfg(target_os = "windows")]
 pub use windows_impl::get_apps_for_file_windows as get_apps_for_file;
+
+#[cfg(target_arch = "wasm32")]
+pub fn get_apps_for_file(_path: &std::path::Path) -> Vec<AppInfo> {
+    vec![]
+}
